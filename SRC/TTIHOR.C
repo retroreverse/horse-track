@@ -114,6 +114,7 @@ void ask_again(void);
 void take_bet(void);
 void enter_track(void);
 
+/* Module descriptor and BBS callbacks. */
 struct module track_module = {
      "",                           /* the name comes from TTIHOR.MDF           */
      track_logon,
@@ -127,37 +128,38 @@ struct module track_module = {
      track_shutdown
 };
 
-int module_number;
-FILE *messages;
-BTVFILE *horse_file;
-BTVFILE *bet_file;
-BTVFILE *player_file;
-BTVFILE *system_file;
-struct horse horse;
-struct race races[RACES+1];
+int module_number;                  /* BBS state assigned at module registration. */
+FILE *messages;                     /* Compiled Horse Track message catalog. */
+BTVFILE *horse_file;                /* Btrieve handle for horse records and grade counts. */
+BTVFILE *bet_file;                  /* Btrieve handle for outstanding tickets. */
+BTVFILE *player_file;               /* Btrieve handle for player betting records. */
+BTVFILE *system_file;               /* Btrieve handle for the singleton track record. */
+struct horse horse;                 /* Working record for horse file operations. */
+struct race races[RACES+1];         /* Daily race states plus a scratch slot. */
 long entered[RACES*FIELD];         /* horses that run today                    */
 unsigned long payoff[PLACES][5];   /* for 10 credits, see figure_payoffs()     */
 int first_lane;                    /* lanes of the first four in the race that */
 int second_lane;                   /*   is paid out                            */
-int third_lane;
-int fourth_lane;
+int third_lane;                     /* Third-place lane in the race being settled. */
+int fourth_lane;                    /* Fourth-place lane in the race being settled. */
 int is_led;                        /* the first leader has been announced      */
-int log_wins;
-int log_bets;
-struct entry entries[RACES+1][FIELD];
+int log_wins;                       /* Enable payout logging. */
+int log_bets;                       /* Enable wager logging. */
+struct entry entries[RACES+1][FIELD]; /* Daily race cards plus a scratch card. */
 struct player *players;            /* everybody's, by channel                  */
 struct player *cur;                /* this user's data                         */
-struct player player;
-struct bet bet;
-struct system sys;
-char activation_code[15];
-int logon_alert;
-char *sysop_password;
+struct player player;               /* Working record for offline bettors and score scans. */
+struct bet bet;                     /* Working ticket for database operations and settlement. */
+struct system sys;                  /* Live track state backed by the system record. */
+char activation_code[15];           /* Configured activation option. */
+int logon_alert;                    /* Enable the track announcement at BBS logon. */
+char *sysop_password;               /* Configured credential for the track administration menu. */
 
+/* Register the module, open its data files, load track state, and schedule racing. */
 void EXPORT init__horini(void)
 {
      int i;
-     int delay;
+     int delay;                     /* Seconds until the initial race. */
 
      stzcpy(track_module.descrp, gmdnam("TTIHOR.MDF"), MNMSIZ);
      module_number = register_module(&track_module);
@@ -187,9 +189,10 @@ void EXPORT init__horini(void)
      rtkick(delay, warn_bettors);
 }
 
+/* Notify callers about the track and its upcoming post time. */
 int track_logon(void)
 {
-     long minutes;
+     long minutes;                  /* Minutes until the advertised post time. */
 
      setmbk(messages);
      setbtv(horse_file);
@@ -202,12 +205,13 @@ int track_logon(void)
      return 0;
 }
 
+/* Dispatch track commands and betting, horse, and sysop prompts. */
 int track_input(void)
 {
-     int number;
+     int number;                    /* Numeric response interpreted by the active prompt. */
      int i;
-     long amount;
-     char grade[2];
+     long amount;                   /* Credit amount entered in the active prompt. */
+     char grade[2];                 /* Grade letter with room for its terminator. */
 
      setmbk(messages);
      cur = &players[usrnum];
@@ -1102,6 +1106,7 @@ int track_input(void)
      return 1;
 }
 
+/* Save the disconnected caller's track state and notify other track users. */
 void track_hangup(void)
 {
      setbtv(player_file);
@@ -1119,6 +1124,7 @@ void track_hangup(void)
      }
 }
 
+/* Close the track's horse, ticket, player, system, and message files. */
 void track_shutdown(void)
 {
      clsbtv(horse_file);
@@ -1128,7 +1134,8 @@ void track_shutdown(void)
      clsmsg(messages);
 }
 
-void warn_bettors(void)            /* three minutes before the race            */
+/* Warn the track three minutes before post time and schedule the betting cutoff. */
+void warn_bettors(void)
 {
      setmbk(messages);
      prfmlt(HORTMW);
@@ -1136,6 +1143,7 @@ void warn_bettors(void)            /* three minutes before the race            *
      rtkick(150, close_betting);
 }
 
+/* Close the betting window for the coming race. */
 void close_betting(void)
 {
      setmbk(messages);
@@ -1145,7 +1153,8 @@ void close_betting(void)
      rtkick(30, clear_windows);
 }
 
-void clear_windows(void)           /* everybody back to the track              */
+/* Prepare callers' terminals for the next race and schedule the start. */
+void clear_windows(void)
 {
      setmbk(messages);
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
@@ -1188,7 +1197,8 @@ void clear_windows(void)           /* everybody back to the track              *
      rtkick(5, start_race);
 }
 
-void start_race(void)              /* draw the track for those who watch       */
+/* Draw the race screen for watchers and start the recurring race update. */
+void start_race(void)
 {
      int i;
 
@@ -1238,14 +1248,15 @@ void start_race(void)              /* draw the track for those who watch       *
      rtkick(7, run_race);
 }
 
-void run_race(void)                /* seven horses move, about once a second   */
+/* Advance the horses, update watchers' screens, and detect race milestones. */
+void run_race(void)
 {
-     int bright;
-     int color;
-     int moves;
-     int lane;
-     int steps;
-     char gap[30];
+     int bright;                    /* ANSI intensity for drawing the selected horse. */
+     int color;                     /* ANSI foreground color for drawing the selected horse. */
+     int moves;                     /* Counter for the horse movements in one tick. */
+     int lane;                      /* Lane processed in this update. */
+     int steps;                     /* Columns credited to the current horse. */
+     char gap[30];                  /* Temporary terminal text for race updates. */
 
      setmbk(messages);
      if (sys.ticks == 0) {
@@ -1342,6 +1353,7 @@ void run_race(void)                /* seven horses move, about once a second   *
      rtkick(1, run_race);
 }
 
+/* Record results and payouts, then arrange settlement of the outstanding tickets. */
 void end_race(void)
 {
      int i;
@@ -1390,13 +1402,14 @@ void end_race(void)
      rtkick(5, pay_next_bet);
 }
 
-void rank_horses(void)             /* sort the columns, give equal ones one place */
+/* Sort lanes by track position and assign the same place to tied horses. */
+void rank_horses(void)
 {
-     int place;
+     int place;                     /* Place assigned to the current sorted lane. */
      int i, j;
      int position;                 /* first: something has been swapped        */
      int same;                     /* first: the column being swapped          */
-     int last;
+     int last;                      /* Previous position used to detect a tie. */
 
      place = 1;
      for (i = 0 ; i < FIELD ; i++) {
@@ -1449,6 +1462,7 @@ void rank_horses(void)             /* sort the columns, give equal ones one plac
      }
 }
 
+/* Print the current finishing order on the race screen. */
 void show_places(void)
 {
      int i;
@@ -1458,7 +1472,8 @@ void show_places(void)
      }
 }
 
-int lane_bright(int lane)          /* ANSI attribute of a lane's horse         */
+/* Return the ANSI intensity used for the horse in the given lane. */
+int lane_bright(int lane)
 {
      switch (lane) {
      case 0:
@@ -1477,6 +1492,7 @@ int lane_bright(int lane)          /* ANSI attribute of a lane's horse         *
      return 0;
 }
 
+/* Return the ANSI foreground color assigned to the lane. */
 int lane_color(int lane)
 {
      switch (lane) {
@@ -1504,7 +1520,8 @@ int lane_color(int lane)
      return 0;
 }
 
-void refund_bets(void)             /* bets left from before a shutdown         */
+/* Refund tickets still outstanding from before a shutdown. */
+void refund_bets(void)
 {
      setbtv(bet_file);
      while (alobtv(&bet, 1)) {
@@ -1515,9 +1532,10 @@ void refund_bets(void)             /* bets left from before a shutdown         *
      }
 }
 
+/* Write the singleton track state to the system database. */
 void save_system(void)
 {
-     int number;
+     int number;                    /* Key of the singleton system record. */
 
      number = 1;
      setbtv(system_file);
@@ -1525,9 +1543,10 @@ void save_system(void)
      updbtv(&sys);
 }
 
+/* Restore the singleton track state or initialize it from the configured defaults. */
 void load_system(void)
 {
-     int number;
+     int number;                    /* Key of the singleton system record. */
 
      number = 1;
      setbtv(system_file);
@@ -1560,6 +1579,7 @@ void load_system(void)
      sys.sysop_busy = 0;
 }
 
+/* Restore the caller's betting history or create a player record. */
 void load_player(void)
 {
      int i;
@@ -1598,6 +1618,7 @@ void load_player(void)
      }
 }
 
+/* Display the introductory track text for the caller. */
 void show_welcome(void)
 {
      cur->page_size = usaptr->scnbrk;
@@ -1616,10 +1637,11 @@ void show_welcome(void)
      }
 }
 
-void send_to(int who)              /* send the print buffer to somebody        */
+/* Flush the print buffer to a selected group of track users. */
+void send_to(int who)
 {
      int i;
-     int sent;
+     int sent;                      /* Number of recipients served. */
 
      setmbk(messages);
      if (who == TO_OTHERS_TOLD) {
@@ -1669,9 +1691,10 @@ void send_to(int who)              /* send the print buffer to somebody        *
      }
 }
 
+/* List the other callers currently at the track. */
 void list_others(void)
 {
-     int count;
+     int count;                     /* Number of other track callers listed. */
      int i;
 
      count = 0;
@@ -1696,13 +1719,14 @@ void list_others(void)
      }
 }
 
-void make_races(void)              /* choose the horses for the day's races    */
+/* Choose distinct eligible horses for the day's race cards. */
+void make_races(void)
 {
-     int race;
-     int number;
-     long maidens, a_horses, b_horses, c_horses, d_horses;
-     int post;
-     int horse_number;
+     int race;                      /* Index of the race card being filled. */
+     int number;                    /* Candidate number in the card's grade. */
+     long maidens, a_horses, b_horses, c_horses, d_horses; /* Available horse counts by grade. */
+     int post;                      /* Starting post being filled. */
+     int horse_number;              /* Candidate number carried into the entry lookup. */
 
      setmbk(messages);
      setbtv(horse_file);
@@ -1806,6 +1830,7 @@ void make_races(void)              /* choose the horses for the day's races    *
      }
 }
 
+/* Record the grade-qualified horse number in the day's entry list. */
 void note_entry(int race, int post, long number)
 {
      if (sameas(races[race].grade, "A")) {
@@ -1826,9 +1851,10 @@ void note_entry(int race, int post, long number)
      entered[race*FIELD+post] = number;
 }
 
+/* Display the track accounts and the horse counts for the sysop menu. */
 void sysop_menu(void)
 {
-     int number;
+     int number;                    /* Key of the record holding the grade counts. */
 
      prfmsg(SYSOP1);
      outprf(usrnum);
@@ -1892,16 +1918,19 @@ void sysop_menu(void)
      prfmsg(usrptr->substt = CHOOSE);
 }
 
+/* Emit an ANSI cursor position for the specified row and column. */
 void move_cursor(int row, int column)
 {
      prfmlt(GOXY, row, column);
 }
 
-int pick(int count)                /* a random number from 1 to count          */
+/* Draw a random number from 1 through count. */
+int pick(int count)
 {
      return random(count)+1;
 }
 
+/* Print the horses entered in the selected race. */
 void show_entries(int race)
 {
      int i;
@@ -1920,9 +1949,10 @@ void show_entries(int race)
      }
 }
 
+/* Print the selected race's finishing order and time. */
 void show_results(int race)
 {
-     int seconds;
+     int seconds;                   /* Race time shown with the results. */
      int i;
 
      race--;
@@ -1935,6 +1965,7 @@ void show_results(int race)
      prfmsg(BLANKL);
 }
 
+/* Check the day's entry list for a horse qualified by the selected race grade. */
 int is_entered(long number, int race)
 {
      int i;
@@ -1962,6 +1993,7 @@ int is_entered(long number, int race)
      return 0;
 }
 
+/* Print a race program with the form of each entrant. */
 void show_program(int race)
 {
      int i;
@@ -1974,11 +2006,12 @@ void show_program(int race)
      prfmsg(GRAPRO, races[race].grade);
 }
 
+/* Print a horse's past performances in the text race program. */
 void show_horse(int post)
 {
      int i;
-     int place;
-     char blank[10];
+     int place;                     /* Past finishing position used for the program row. */
+     char blank[10];                /* Padding for missing form. */
 
      setbtv(horse_file);
      if (!qeqbtv(entries[cur->race-1][post].name, 0)) {
@@ -2036,10 +2069,11 @@ void show_horse(int post)
      }
 }
 
-void note_lengths(void)            /* lengths between the leader and the others */
+/* Compute the gaps used in the running positions and past-performance records. */
+void note_lengths(void)
 {
      int i;
-     int first, second;
+     int first, second;             /* Leading lane and the lane immediately behind it. */
 
      first = -1;
      second = -1;
@@ -2068,6 +2102,7 @@ void note_lengths(void)            /* lengths between the leader and the others 
      }
 }
 
+/* Record each horse's position and distance behind at the first checkpoint. */
 void note_quarter(void)
 {
      int i;
@@ -2077,6 +2112,7 @@ void note_quarter(void)
      }
 }
 
+/* Record each horse's position and distance behind at the second checkpoint. */
 void note_three_quarters(void)
 {
      int i;
@@ -2086,21 +2122,22 @@ void note_three_quarters(void)
      }
 }
 
-void update_horses(void)           /* write the race into the horses' records  */
+/* Record the finish in the horses' form histories and adjust their grades and odds. */
+void update_horses(void)
 {
-     int number;
-     int best;
-     int first, second, third, fourth;
-     long a_horses, b_horses, c_horses, d_horses, maidens;
-     int last_number;
-     int is_missing;
-     char grade[2];
-     long percent;
-     char date[9];
-     char short_date[6];
-     int old_number;
+     int number;                    /* Key of the horse being updated. */
+     int best;                      /* Best time retained in the horse's recent form. */
+     int first, second, third, fourth; /* Lanes of the first four finishers. */
+     long a_horses, b_horses, c_horses, d_horses, maidens; /* Horse counts for each grade. */
+     int last_number;               /* Last record number in the grade being updated. */
+     int is_missing;                /* Whether a lookup failed while updating the grade. */
+     char grade[2];                 /* Grade assigned after reviewing the result. */
+     long percent;                  /* Performance percentage used for grading. */
+     char date[9];                  /* Full date text before shortening for a form row. */
+     char short_date[6];            /* Date stored in the new form row. */
+     int old_number;                /* Horse key before reassignment. */
      int i;
-     int race;
+     int race;                      /* Index of the race being recorded. */
 
      setmbk(messages);
      setbtv(horse_file);
@@ -2327,7 +2364,8 @@ void update_horses(void)           /* write the race into the horses' records  *
      updbtv(&horse);
 }
 
-int is_fading(void)                /* three bad races in this grade            */
+/* Check the last three runs for weak results in the horse's current grade. */
+int is_fading(void)
 {
      int one, two, three;          /* Original: not set for an empty race      */
 
@@ -2347,7 +2385,8 @@ int is_fading(void)                /* three bad races in this grade            *
      return 0;
 }
 
-void show_board(int race)          /* names and odds of the betting window     */
+/* Display the selected betting window's entrants and odds. */
+void show_board(int race)
 {
      int i;
 
@@ -2370,10 +2409,11 @@ void show_board(int race)          /* names and odds of the betting window     *
      }
 }
 
-void show_quinielas(int race)      /* what each quiniela pays                  */
+/* Display projected payoffs for pairs of horses in a race. */
+void show_quinielas(int race)
 {
      int i, j;
-     long pays;
+     long pays;                     /* Projected payoff for the current horse pair. */
 
      setmbk(messages);
      prfmlt(CLRQUI);
@@ -2404,7 +2444,8 @@ void show_quinielas(int race)      /* what each quiniela pays                  *
      }
 }
 
-int in_range(int count)            /* are the horses on the ticket 0 to 9?     */
+/* Validate that the selections on a ticket refer to legal post positions. */
+int in_range(int count)
 {
      switch (count) {              /* Original: only the first one is checked  */
      case 6:
@@ -2435,9 +2476,10 @@ int in_range(int count)            /* are the horses on the ticket 0 to 9?     *
      return 0;
 }
 
+/* Display the caller's available betting credits. */
 void show_credits(void)
 {
-     long credits;
+     long credits;                  /* Credit balance reported to the bettor. */
 
      credits = usaptr->creds;
      if (!sys.use_credits) {
@@ -2446,7 +2488,8 @@ void show_credits(void)
      prfmsg(CRDAVL, l2as(credits));
 }
 
-int no_duplicates(int count)       /* of the words the user entered            */
+/* Reject repeated horse selections where each must be distinct. */
+int no_duplicates(int count)
 {
      int i, j;
 
@@ -2460,6 +2503,7 @@ int no_duplicates(int count)       /* of the words the user entered            *
      return 1;
 }
 
+/* Check that each pair of picks contains two different horses. */
 int pairs_differ(void)
 {
      if (cur->horse[0] == cur->horse[1]) {
@@ -2471,6 +2515,7 @@ int pairs_differ(void)
      return 1;
 }
 
+/* Check that each group of three picks contains distinct horses. */
 int triples_differ(void)
 {
      if (cur->horse[0] == cur->horse[1] || cur->horse[1] == cur->horse[2] || cur->horse[0] == cur->horse[2]) {
@@ -2482,7 +2527,8 @@ int triples_differ(void)
      return 1;
 }
 
-void show_extra_bet(int race)      /* each race has its own tenth kind of bet  */
+/* Describe the special wager offered for the selected race. */
+void show_extra_bet(int race)
 {
      switch (race) {
      case 1:
@@ -2512,6 +2558,7 @@ void show_extra_bet(int race)      /* each race has its own tenth kind of bet  *
      }
 }
 
+/* Select the special ticket type for the given race. */
 int set_extra_bet(int race)
 {
      switch (race) {
@@ -2549,11 +2596,12 @@ int set_extra_bet(int race)
  * [4][3] and [4][4] hold parts of a sum. */
 #define pays_of(row)     (entries[race][row].odds*100/entries[race][row].odds_to)
 
+/* Fill the payoff table from the results and race odds. */
 void figure_payoffs(void)
 {
-     int race;
+     int race;                      /* Race index for the payout table. */
      int i, j;
-     int high, middle, low, lowest;
+     int high, middle, low, lowest; /* Ordered values used to compute the payout. */
 
      race = sys.race-1;
      for (i = 0 ; i < PLACES ; i++) {
@@ -2678,11 +2726,12 @@ void figure_payoffs(void)
      }
 }
 
-void sort_entries(void)            /* put the entries in the order of arrival  */
+/* Reorder the current race's entries by finish for reporting and payoff calculations. */
+void sort_entries(void)
 {
-     int swapped;
+     int swapped;                   /* Whether the latest pass reordered any entries. */
      int i;
-     int race;
+     int race;                      /* Race card being sorted. */
 
      race = sys.race;
      race--;
@@ -2703,7 +2752,8 @@ void sort_entries(void)            /* put the entries in the order of arrival  *
      }
 }
 
-void note_times(void)              /* the entries keep their time and lane     */
+/* Store finishing times and original lanes on the sorted entries. */
+void note_times(void)
 {
      int i;
 
@@ -2713,14 +2763,15 @@ void note_times(void)              /* the entries keep their time and lane     *
      }
 }
 
-void show_payoffs(void)            /* of the last race, for 1 credit           */
+/* Display the most recent race's payout per credit wagered. */
+void show_payoffs(void)
 {
-     int win, win_tenth, place1, place1_tenth, show1, show1_tenth;
-     int place2, place2_tenth, show2, show2_tenth, show3, show3_tenth;
-     int trifecta, trifecta_tenth, perfecta, perfecta_tenth;
-     int quiniela, quiniela_tenth;
-     int daily, daily_tenth, quin_double, quin_double_tenth;
-     int race;
+     int win, win_tenth, place1, place1_tenth, show1, show1_tenth; /* Whole-credit and fractional parts of the first payout row. */
+     int place2, place2_tenth, show2, show2_tenth, show3, show3_tenth; /* Whole-credit and fractional payouts for other placings. */
+     int trifecta, trifecta_tenth, perfecta, perfecta_tenth; /* Whole-credit and fractional payouts for ordered combinations. */
+     int quiniela, quiniela_tenth;  /* Whole-credit and fractional payouts for the quiniela. */
+     int daily, daily_tenth, quin_double, quin_double_tenth; /* Whole-credit and fractional payouts for the two-race wagers. */
+     int race;                      /* Index of the race being reported. */
 
      race = sys.race-2;
      win = payoff[0][0]/10L;
@@ -2777,11 +2828,12 @@ void show_payoffs(void)            /* of the last race, for 1 credit           *
      prfmsg(PLSNOT, l2as(sys.tax_limit));
 }
 
-void pay_next_bet(void)            /* one bet of this race, then kick again    */
+/* Settle one stored ticket, then schedule the next step of settlement. */
+void pay_next_bet(void)
 {
-     int race;
-     long wager;
-     int delay;
+     int race;                      /* Race index associated with the tickets being settled. */
+     long wager;                    /* Original stake retained before payout replaces the amount. */
+     int delay;                     /* Seconds until the next track callback. */
 
      setmbk(messages);
      setbtv(bet_file);
@@ -2878,6 +2930,7 @@ void pay_next_bet(void)            /* one bet of this race, then kick again    *
      }
 }
 
+/* Apply a payout to the account of a bettor who is offline. */
 void pay_absent_player(void)
 {
      setbtv(player_file);
@@ -2889,10 +2942,11 @@ void pay_absent_player(void)
      }
 }
 
-void figure_win(void)              /* change bet.amount from bet to payoff     */
+/* Replace the stored wager amount with the ticket's computed payout. */
+void figure_win(void)
 {
-     int race;
-     int tickets;
+     int race;                      /* Race index used to look up finishing positions and payoffs. */
+     int tickets;                   /* Number of qualifying combinations for the wager. */
 
      race = sys.race-1;
      first_lane = entries[race][0].first_odds;
@@ -3032,7 +3086,8 @@ void figure_win(void)              /* change bet.amount from bet to payoff     *
      }
 }
 
-int is_tri_super(void)             /* the first three of two races             */
+/* Check the first three finishers in each of the two tri-super races. */
+int is_tri_super(void)
 {
      if (entries[sys.race-2][0].first_odds != bet.horse[0]) {
           return 0;
@@ -3055,9 +3110,10 @@ int is_tri_super(void)             /* the first three of two races             *
      return 1;
 }
 
-int is_quiniela_double(void)       /* the first two of two races, any order    */
+/* Check the first two finishers in each leg without requiring their order. */
+int is_quiniela_double(void)
 {
-     int race;
+     int race;                      /* Race index used to find the related finishing order. */
 
      race = sys.race-1;
      if (entries[race-1][0].first_odds != bet.horse[0] && entries[race-1][1].first_odds != bet.horse[0]) {
@@ -3075,11 +3131,12 @@ int is_quiniela_double(void)       /* the first two of two races, any order    *
      return 1;
 }
 
-int trifecta_key_tickets(void)     /* single tickets in a winning key, or 0    */
+/* Count the winning combinations covered by a trifecta key. */
+int trifecta_key_tickets(void)
 {
-     int picks[PICKS];
+     int picks[PICKS];              /* Selections used to test the keyed combinations. */
      int i;
-     int found;
+     int found;                     /* Count of eligible selections in the ticket. */
 
      picks[0] = bet.horse[0];
      picks[1] = bet.horse[1];
@@ -3138,6 +3195,7 @@ int trifecta_key_tickets(void)     /* single tickets in a winning key, or 0    *
      return 0;
 }
 
+/* Check the three selections against the exact finishing order. */
 int is_trifecta(void)
 {
      if (bet.horse[0] == first_lane && bet.horse[1] == second_lane && bet.horse[2] == third_lane) {
@@ -3146,11 +3204,12 @@ int is_trifecta(void)
      return 0;
 }
 
+/* Count the payable combinations covered by a quiniela box. */
 int quiniela_box_tickets(void)
 {
-     int picks[PICKS];
+     int picks[PICKS];              /* Selections copied for the combination check. */
      int i;
-     int found;
+     int found;                     /* Count of eligible selections in the ticket. */
 
      picks[0] = bet.horse[0];
      picks[1] = bet.horse[1];
@@ -3197,11 +3256,12 @@ int quiniela_box_tickets(void)
      return 0;
 }
 
+/* Count the payable combinations covered by a trifecta box. */
 int trifecta_box_tickets(void)
 {
-     int picks[PICKS];
+     int picks[PICKS];              /* Selections copied for the combination check. */
      int i;
-     int found;
+     int found;                     /* Count of eligible selections in the ticket. */
 
      picks[0] = bet.horse[0];
      picks[1] = bet.horse[1];
@@ -3257,9 +3317,10 @@ int trifecta_box_tickets(void)
      return 0;
 }
 
-void list_bets(int race)           /* this user's bets on one race             */
+/* List the caller's stored tickets for the selected race. */
+void list_bets(int race)
 {
-     int found;
+     int found;                     /* Whether at least one ticket was listed. */
 
      found = 0;
      setbtv(bet_file);
@@ -3291,6 +3352,7 @@ void list_bets(int race)           /* this user's bets on one race             *
      }
 }
 
+/* Print the ticket description, selections, and amount for its wager type. */
 void show_bet(int type)
 {
      prfmsg(YOUBET, l2as(bet.amount));
@@ -3366,6 +3428,7 @@ void show_bet(int type)
      prf("\n");
 }
 
+/* Refresh each race watcher's private list of tickets over the race display. */
 void show_watchers_bets(void)
 {
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
@@ -3378,10 +3441,11 @@ void show_watchers_bets(void)
      }
 }
 
-void show_race_bets(void)          /* up to seven bets of the user othuap      */
+/* Draw up to seven tickets for the selected race on the watcher's screen. */
+void show_race_bets(void)
 {
-     int race;
-     int row;
+     int race;                      /* Race index for this ticket list. */
+     int row;                       /* Screen row used for the next ticket. */
 
      setbtv(bet_file);
      race = sys.race;
@@ -3409,9 +3473,10 @@ void show_race_bets(void)          /* up to seven bets of the user othuap      *
      }
 }
 
+/* Format a ticket for a specific row of the race display. */
 void draw_bet(int row, int type)
 {
-     char text[50];
+     char text[50];                 /* Ticket label formatted for the race overlay. */
 
      setmem(text, sizeof(text), 0);
      switch (type) {
@@ -3490,19 +3555,21 @@ void draw_bet(int row, int type)
      prfmlt(ESCB3740);
 }
 
-int chance_of(int odds, int odds_to)         /* in 1/10000                     */
+/* Convert fractional odds to an implied probability in ten-thousandths. */
+int chance_of(int odds, int odds_to)
 {
-     int chance;
-     long part;
+     int chance;                    /* Implied probability in ten-thousandths. */
+     long part;                     /* Intermediate odds conversion kept at long precision. */
 
      part = 10000L*(long)odds_to;
      chance = part/(odds+odds_to);
      return chance;
 }
 
-void move_odds(void)               /* the bet in the record changes the odds   */
+/* Adjust the race odds to account for a registered wager. */
+void move_odds(void)
 {
-     long weight;
+     long weight;                   /* Adjustment scaled from the wager. */
      int i;
 
      weight = 100L*bet.amount/sys.max_bet;
@@ -3528,6 +3595,7 @@ void move_odds(void)               /* the bet in the record changes the odds   *
      }
 }
 
+/* Convert an implied probability to the numerator of the displayed odds. */
 int odds_of(int chance)
 {
      if (chance < 322) {
@@ -3584,6 +3652,7 @@ int odds_of(int chance)
      return 6;
 }
 
+/* Convert an implied probability to the denominator of the displayed odds. */
 int odds_to_of(int chance)
 {
      if (chance < 322) {
@@ -3640,7 +3709,8 @@ int odds_to_of(int chance)
      return 5;
 }
 
-void refresh_windows(void)         /* new odds and the time, every 30 seconds  */
+/* Update changed betting windows and their post times on the refresh timer. */
+void refresh_windows(void)
 {
      int i;
 
@@ -3678,6 +3748,7 @@ void refresh_windows(void)         /* new odds and the time, every 30 seconds  *
      }
 }
 
+/* Redraw the displayed odds for the selected race. */
 void draw_odds(int race)
 {
      int i;
@@ -3693,7 +3764,8 @@ void draw_odds(int race)
             entries[race][9].odds, entries[race][9].odds_to);
 }
 
-void send_to_bettors(int race)     /* those who have this race on the screen   */
+/* Flush the buffered update to callers viewing the given betting window. */
+void send_to_bettors(int race)
 {
      int i;
 
@@ -3708,6 +3780,7 @@ void send_to_bettors(int race)     /* those who have this race on the screen   *
      clrprf();
 }
 
+/* Restore input echo for the bettors viewing the given race. */
 void echo_on(int race)
 {
      int i;
@@ -3721,6 +3794,7 @@ void echo_on(int race)
      }
 }
 
+/* Print the horses currently leading the running race. */
 void show_leaders(void)
 {
      int i;
@@ -3742,10 +3816,11 @@ void show_leaders(void)
      }
 }
 
-void show_high_scores(void)        /* by credits won and by percentage         */
+/* Build and display rankings by credits won and payout percentage. */
+void show_high_scores(void)
 {
      int i;
-     struct score score[2][TOP_ROWS];
+     struct score score[2][TOP_ROWS]; /* Separate rankings for credits won and payout percentage. */
 
      setmem(score, sizeof(score), 0);
      setbtv(player_file);
@@ -3790,6 +3865,7 @@ void show_high_scores(void)        /* by credits won and by percentage         *
      }
 }
 
+/* Save the records of currently logged-on track players. */
 void save_players(void)
 {
      setmbk(messages);
@@ -3802,7 +3878,8 @@ void save_players(void)
      }
 }
 
-void name_bet(void)                /* show_bet() without the amount            */
+/* Describe the selected wager type and horses without the wager amount. */
+void name_bet(void)
 {
      switch (bet.type) {
      case WIN_BET:
@@ -3876,6 +3953,7 @@ void name_bet(void)                /* show_bet() without the amount            *
      prf("\n");
 }
 
+/* List BBS callers and identify their activity at the track. */
 void scan_users(void)
 {
      int i;
@@ -3904,9 +3982,10 @@ void scan_users(void)
      }
 }
 
+/* Reset track accounting and player score totals. */
 void reset_scores(void)
 {
-     int number;
+     int number;                    /* Key used to locate the track's totals record. */
 
      setbtv(player_file);
      if (qhibtv(1)) {
@@ -3945,9 +4024,10 @@ void reset_scores(void)
 
 #include "license.h"
 
-int speed_of(int lane)             /* columns a horse moves at most            */
+/* Calculate the movement allowance for a horse from its lane's opening odds. */
+int speed_of(int lane)
 {
-     int odds;
+     int odds;                      /* Opening odds scaled by ten. */
 
      odds = entries[sys.race-1][lane].first_odds*10/entries[sys.race-1][lane].first_odds_to;
      if (odds <= 20) {
@@ -3974,13 +4054,14 @@ int speed_of(int lane)             /* columns a horse moves at most            *
      return 3;
 }
 
+/* Find a horse by name and print its lifetime record and recent form. */
 void look_up_horse(void)
 {
      int i, j;
-     int place;
-     char starts[10], wins[10], places[10], shows[10], fourths[10];
-     char quarter[10], three_quarters[10], finish[10];
-     char name[HORSE_NAME];
+     int place;                     /* Recorded finishing place shown in the form. */
+     char starts[10], wins[10], places[10], shows[10], fourths[10]; /* Formatted career totals for the report. */
+     char quarter[10], three_quarters[10], finish[10]; /* Formatted checkpoint and finish figures. */
+     char name[HORSE_NAME];         /* Horse name copied from the query. */
 
      rstrin();
      if (strlen(margv[1]) >= HORSE_NAME) {
@@ -4056,14 +4137,15 @@ void look_up_horse(void)
      }
 }
 
-void show_preview(void)            /* favorites of the day                     */
+/* Show the day's favorite in each race and its projected chance. */
+void show_preview(void)
 {
-     int post;
-     int best;
-     int hidden;
-     long chance;
-     long most;
-     int race;
+     int post;                      /* Post of the favorite being tracked. */
+     int best;                      /* Best current betting probability seen so far. */
+     int hidden;                    /* Post with the best chance weighted by prior performance. */
+     long chance;                   /* Calculated chance for the current horse. */
+     long most;                     /* Highest chance seen for the current race. */
+     int race;                      /* Race card being examined. */
      int i;
 
      prfmsg(TOPSCR);
@@ -4118,21 +4200,23 @@ void show_preview(void)            /* favorites of the day                     *
      prfmsg(TOPRES);
 }
 
+/* Display the minutes until the next race. */
 void show_post_time(void)
 {
-     long minutes;
+     long minutes;                  /* Time until the next post. */
 
      minutes = (sys.race_time-time(NULL))/60L+1L;
      prfmsg(POSTT, minutes);
 }
 
-void quick_bet(void)               /* QB, kind of bet, amount, horses          */
+/* Parse a quick-bet command into a wager and send it through ticket validation. */
+void quick_bet(void)
 {
-     long amount;
-     int word;
-     int picks[PICKS];
-     int type;
-     int count;
+     long amount;                   /* Stake parsed from the command. */
+     int word;                      /* Position of the next command argument. */
+     int picks[PICKS];              /* Post selections parsed from the command. */
+     int type;                      /* Wager type decoded from the command. */
+     int count;                     /* Number of picks needed for the wager. */
 
      if (!sys.betting_open) {
           prfmsg(BETCLS);
@@ -4271,10 +4355,11 @@ void quick_bet(void)               /* QB, kind of bet, amount, horses          *
      prfmsg(QIKTAK);
 }
 
-void show_quick_odds(void)         /* the quiniela table without ANSI          */
+/* Print the projected quiniela payouts without ANSI positioning. */
+void show_quick_odds(void)
 {
-     long pays;
-     int race;
+     long pays;                     /* Projected payoff for the current horse pair. */
+     int race;                      /* Race used in the projected payout table. */
      int i, j;
 
      race = sys.race-1;
@@ -4308,9 +4393,10 @@ void show_quick_odds(void)         /* the quiniela table without ANSI          *
      prfmsg(TOPRES);
 }
 
-int race_of(char *name)            /* the race a horse runs in, or -1          */
+/* Find the entered horse's race by name, returning -1 on a miss. */
+int race_of(char *name)
 {
-     int race;
+     int race;                      /* Race card searched for the horse. */
      int i;
 
      for (race = 0 ; race < RACES ; race++) {
@@ -4323,6 +4409,7 @@ int race_of(char *name)            /* the race a horse runs in, or -1          *
      return -1;
 }
 
+/* Find a named horse's post in the selected race. */
 int post_of(char *name, int race)
 {
      int i;
@@ -4335,9 +4422,10 @@ int post_of(char *name, int race)
      return 0;
 }
 
+/* Send the race program as RIP terminal graphics. */
 void show_rip_program(void)
 {
-     int race;
+     int race;                      /* Race card rendered by the RIP program. */
 
      race = cur->race;
      race--;
@@ -4348,11 +4436,12 @@ void show_rip_program(void)
      prfmsg(RIPPRNIN);
 }
 
+/* Draw one horse's past-performance rows in the RIP program. */
 void show_rip_horse(int post)
 {
      int i;
-     int place;
-     char *row;
+     int place;                     /* Recorded finishing place for the form row. */
+     char *row;                     /* Text for a generated form row. */
 
      setbtv(horse_file);
      if (!qeqbtv(entries[cur->race-1][post].name, 0)) {
@@ -4405,10 +4494,11 @@ void show_rip_horse(int post)
      }
 }
 
-char *rip_number(int value)        /* two digits of RIP's base 36              */
+/* Encode a value as two base-36 digits for a RIP command. */
+char *rip_number(int value)
 {
-     int high_digit, low_digit;
-     char digits[3];
+     int high_digit, low_digit;     /* Base-36 quotient and remainder. */
+     char digits[3];                /* Two encoded digits followed by a terminator. */
 
      high_digit = value/36;
      low_digit = value-high_digit*36;
@@ -4418,10 +4508,11 @@ char *rip_number(int value)        /* two digits of RIP's base 36              *
      return spr("%s", digits);
 }
 
+/* Clear the horse's previous position in the RIP race display. */
 void rip_erase(int lane, int column)
 {
-     int x;
-     int y;
+     int x;                         /* RIP x coordinate of the previous track position. */
+     int y;                         /* RIP y coordinate of the horse's lane. */
 
      x = rip_x(column);
      y = lane;
@@ -4429,28 +4520,31 @@ void rip_erase(int lane, int column)
      prfmlt(RIPERASE, rip_number(x), rip_number(y), rip_number(x+29), rip_number(y+18));
 }
 
+/* Draw the horse in its new position in the RIP race display. */
 void rip_draw(int lane, int column)
 {
-     int x;
-     int y;
+     int x;                         /* RIP x coordinate of the new track position. */
+     int y;                         /* RIP y coordinate of the horse's lane. */
 
      x = rip_x(column);
      y = lane*20;
      prfmlt(RIPWRITE, rip_number(x), rip_number(y), lane);
 }
 
+/* Convert a text track column to the corresponding RIP x coordinate. */
 int rip_x(int column)
 {
-     long x;
+     long x;                        /* Scaled coordinate before conversion back to int. */
 
      x = column;
      x = 850L*x/100L;
      return x;
 }
 
-void skip_spaces(void)             /* parse the input without leading spaces   */
+/* Advance the command input past leading spaces. */
+void skip_spaces(void)
 {
-     char *text;
+     char *text;                    /* Unconsumed input starting at the command cursor. */
 
      rstrin();
      for (text = input ; *text == ' ' ; text++) {
@@ -4459,10 +4553,11 @@ void skip_spaces(void)             /* parse the input without leading spaces   *
      parsin();
 }
 
+/* Append a ticket's payout and original wager to the payoff log. */
 void log_payoff(char *name, long amount, int type, long wager)
 {
-     FILE *log;
-     char kind[30];
+     FILE *log;                     /* Output stream for the payout entry. */
+     char kind[30];                 /* Wager type label stored in the log. */
 
      if ((log = fopen("TTIHOR.LOG", FOPAA)) == NULL) {
           return;
@@ -4512,10 +4607,11 @@ void log_payoff(char *name, long amount, int type, long wager)
      fclose(log);
 }
 
+/* Append the bettor, amount, and wager type to the betting log. */
 void log_bet(char *name, long amount, int type)
 {
-     FILE *log;
-     char kind[30];
+     FILE *log;                     /* Output stream for the wager entry. */
+     char kind[30];                 /* Wager type label stored in the log. */
 
      if ((log = fopen("TTIHORB.LOG", FOPAA)) == NULL) {
           return;
@@ -4564,9 +4660,10 @@ void log_bet(char *name, long amount, int type)
      fclose(log);
 }
 
+/* Update the player's payout percentage from lifetime winnings and wagers. */
 void set_percent(struct player *who)
 {
-     long percent;
+     long percent;                  /* Payout ratio before the final integer assignment. */
 
      if (who->wagered == 0L) {
           who->percent = 0;
@@ -4577,7 +4674,8 @@ void set_percent(struct player *who)
      }
 }
 
-void show_score(void)              /* SCORE and a user's name                  */
+/* Look up and display the requested bettor's track record. */
+void show_score(void)
 {
      rstrin();
      if (onsys(margv[1])) {
@@ -4596,7 +4694,8 @@ void show_score(void)              /* SCORE and a user's name                  *
      }
 }
 
-void ask_again(void)               /* the question before a warning            */
+/* Reprint the interrupted prompt after a race warning. */
+void ask_again(void)
 {
      prfmsg(BETRES);
      show_credits();
@@ -4612,7 +4711,8 @@ void ask_again(void)               /* the question before a warning            *
      }
 }
 
-void take_bet(void)                /* the horses have been entered             */
+/* Validate the selections and stake, then record the ticket and update the odds. */
+void take_bet(void)
 {
      if (margc == 0) {
           prfmsg(ENTBET);
@@ -4948,9 +5048,10 @@ void take_bet(void)                /* the horses have been entered             *
      races[bet.race-1].is_changed = 1;
 }
 
+/* Finish entering the module and show the initial track prompt. */
 void enter_track(void)
 {
-     int minutes;
+     int minutes;                   /* Minutes until post time shown on entry. */
 
      btumil(usrnum, 150);
      prfmsg(GOTHER, usaptr->userid);
