@@ -4,6 +4,11 @@
  * with "Original:" mark behaviour that looks like a mistake and is kept as it is. */
 #include "gcomm.h"
 #include "majorbbs.h"
+#ifdef GCWINNT
+#include <stdlib.h>
+#include <time.h>
+#include <mem.h>
+#endif
 #include "ttihor.h"
 #include "hortrack.h"
 
@@ -129,7 +134,11 @@ struct module track_module = {
 };
 
 int module_number;                  /* BBS state assigned at module registration. */
+#ifdef GCWINNT
+HMCVFILE messages;                  /* Compiled Horse Track message catalog. */
+#else
 FILE *messages;                     /* Compiled Horse Track message catalog. */
+#endif
 BTVFILE *horse_file;                /* Btrieve handle for horse records and grade counts. */
 BTVFILE *bet_file;                  /* Btrieve handle for outstanding tickets. */
 BTVFILE *player_file;               /* Btrieve handle for player betting records. */
@@ -169,7 +178,11 @@ void EXPORT init__horini(void)
      bet_file = opnbtv("TTIHORBT.DAT", BET_SIZE);
      player_file = opnbtv("TTIHORPL.DAT", PLAYER_SIZE);
      system_file = opnbtv("TTIHORSY.DAT", SYSTEM_SIZE);
+#ifdef GCWINNT
+     if ((players = (struct player *)malloc((size_t)nterms*sizeof(struct player))) == NULL) {
+#else
      if ((players = (struct player *)farmalloc((long)nterms*sizeof(struct player))) == NULL) {
+#endif
           catastro("INIEML: NOT ENOUGH MEMORY");
      }
      for (i = 0 ; i < nterms ; i++) {
@@ -1157,7 +1170,12 @@ void close_betting(void)
 void clear_windows(void)
 {
      setmbk(messages);
+#ifdef GCWINNT
+     for (othusn = 0 ; othusn < nterms ; othusn++) {
+          othusp = usroff(othusn);
+#else
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
+#endif
           othuap = uacoff(othusn);
           if (othusp->state == module_number && othusp->substt != TELECO && players[othusn].is_sysop != 1) {
                players[othusn].betting = 0;
@@ -1203,7 +1221,12 @@ void start_race(void)
      int i;
 
      setmbk(messages);
+#ifdef GCWINNT
+     for (othusn = 0 ; othusn < nterms ; othusn++) {
+          othusp = usroff(othusn);
+#else
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
+#endif
           othuap = uacoff(othusn);
           if (othusp->state == module_number && players[othusn].watch == 1 && othusp->substt == TELECO) {
                prfmsg(WATGUP, othuap->userid);
@@ -1359,7 +1382,12 @@ void end_race(void)
      int i;
 
      setmbk(messages);
+#ifdef GCWINNT
+     for (othusn = 0 ; othusn < nterms ; othusn++) {
+          othusp = usroff(othusn);
+#else
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
+#endif
           othuap = uacoff(othusn);
           if (othusp->state == module_number && othusp->substt == WATCHING) {
                prfmsg(BAKTRK, othuap->userid);
@@ -1657,23 +1685,23 @@ void send_to(int who)
      for (i = 0 ; i < nterms ; i++) {
           switch (who) {
           case TO_OTHERS:
-               if (user[i].state == module_number && user[i].substt == TELECO && usrnum != i) {
+               if (USR(i)->state == module_number && USR(i)->substt == TELECO && usrnum != i) {
                     outprf(i);
                }
                break;
           case TO_OTHERS_TOLD:
-               if (user[i].state == module_number && user[i].substt == TELECO && usrnum != i) {
+               if (USR(i)->state == module_number && USR(i)->substt == TELECO && usrnum != i) {
                     sent = 1;
                     outprf(i);
                }
                break;
           case TO_TRACK:
-               if (user[i].state == module_number && user[i].substt == TELECO) {
+               if (USR(i)->state == module_number && USR(i)->substt == TELECO) {
                     outmlt(i);
                }
                break;
           case TO_WATCHERS:
-               if (user[i].state == module_number && players[i].watching == 1) {
+               if (USR(i)->state == module_number && players[i].watching == 1) {
                     btucli(i);
                     outmlt(i);
                }
@@ -1700,7 +1728,7 @@ void list_others(void)
      count = 0;
      setmbk(messages);
      for (i = 0 ; i < nterms ; i++) {
-          if (user[i].state == module_number && user[i].substt == TELECO && usrnum != i) {
+          if (USR(i)->state == module_number && USR(i)->substt == TELECO && usrnum != i) {
                othuap = uacoff(i);
                count++;
                if (count > 1) {
@@ -3431,7 +3459,12 @@ void show_bet(int type)
 /* Refresh each race watcher's private list of tickets over the race display. */
 void show_watchers_bets(void)
 {
+#ifdef GCWINNT
+     for (othusn = 0 ; othusn < nterms ; othusn++) {
+          othusp = usroff(othusn);
+#else
      for (othusn = 0, othusp = user ; othusn < nterms ; othusn++, othusp++, othuap++) {
+#endif
           othuap = uacoff(othusn);
           if (othusp->state == module_number && othusp->substt == WATCHING) {
                show_race_bets();
@@ -3729,15 +3762,15 @@ void refresh_windows(void)
           }
      }
      for (i = 0 ; i < nterms ; i++) {
-          if (user[i].class == ACTUSR && user[i].state == module_number && players[i].rip == 0
-              && (user[i].substt == BETWIN || user[i].substt == ENTHOR || user[i].substt == ENTBET
-                  || user[i].substt == PROPOS || user[i].substt == PRORAC)) {
+          if (USRCLS(USR(i)) == ACTUSR && USR(i)->state == module_number && players[i].rip == 0
+              && (USR(i)->substt == BETWIN || USR(i)->substt == ENTHOR || USR(i)->substt == ENTBET
+                  || USR(i)->substt == PROPOS || USR(i)->substt == PRORAC)) {
                show_post_time();
-               if (user[i].substt == PRORAC) {
+               if (USR(i)->substt == PRORAC) {
                     prfmsg(PRORACU);
                }
                else {
-                    prfmsg(user[i].substt);
+                    prfmsg(USR(i)->substt);
                }
                outprf(i);
           }
@@ -3770,8 +3803,8 @@ void send_to_bettors(int race)
      int i;
 
      for (i = 0 ; i < nterms ; i++) {
-          if (user[i].state == module_number
-              && (user[i].substt == BETWIN || user[i].substt == ENTHOR || user[i].substt == ENTBET)
+          if (USR(i)->state == module_number
+              && (USR(i)->substt == BETWIN || USR(i)->substt == ENTHOR || USR(i)->substt == ENTBET)
               && players[i].race == race+1) {
                btuech(i, 0);
                outmlt(i);
@@ -3786,8 +3819,8 @@ void echo_on(int race)
      int i;
 
      for (i = 0 ; i < nterms ; i++) {
-          if (user[i].state == module_number
-              && (user[i].substt == BETWIN || user[i].substt == ENTHOR || user[i].substt == ENTBET)
+          if (USR(i)->state == module_number
+              && (USR(i)->substt == BETWIN || USR(i)->substt == ENTHOR || USR(i)->substt == ENTBET)
               && players[i].race == race+1) {
                btuech(i, 1);
           }
@@ -3960,19 +3993,19 @@ void scan_users(void)
 
      prfmsg(SCANTO);
      for (i = 0 ; i < nterms ; i++) {
-          if (user[i].state == module_number) {
+          if (USR(i)->state == module_number) {
                othuap = uacoff(i);
                prfmsg(SCANME, othuap->userid);
-               if (user[i].substt == WATCHING) {
+               if (USR(i)->substt == WATCHING) {
                     prf("Watching Race\n");
                }
-               else if (user[i].substt == TELECO) {
+               else if (USR(i)->substt == TELECO) {
                     prf("Teleconference\n");
                }
-               else if (user[i].substt == BETWIN || user[i].substt == ENTBET || user[i].substt == ENTHOR) {
+               else if (USR(i)->substt == BETWIN || USR(i)->substt == ENTBET || USR(i)->substt == ENTHOR) {
                     prf("Betting Window\n");
                }
-               else if (user[i].substt == PRORAC || user[i].substt == PROPOS) {
+               else if (USR(i)->substt == PRORAC || USR(i)->substt == PROPOS) {
                     prf("Reading Program\n");
                }
                else {

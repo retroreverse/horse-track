@@ -49,78 +49,93 @@
 #define THREE_QUARTERS   45
 #define ONE_QUARTER      22
 
+#ifdef GCWINNT
+typedef short BTVINT;
+#define USR(n)           (usroff(n))
+#define USRCLS(u)        ((u)->usrcls)
+#pragma pack(push, 1)
+#else
+typedef int BTVINT;
+#define USR(n)           (&user[n])
+#define USRCLS(u)        ((u)->class)
+#endif
+
 struct system {                    /* TTIHORSY.DAT, one record                 */
-     int number;                    /* +0x00 Always 1. */
+     BTVINT number;                 /* +0x00 Always 1. */
      long wagered;                  /* +0x02 Credits bet since the last reset. */
      long paid;                     /* +0x06 Credits won. */
      long max_bet;                  /* +0x0A Maximum credits allowed on one ticket. */
-     int max_bets;                  /* +0x0E Maximum tickets per user per race. */
+     BTVINT max_bets;               /* +0x0E Maximum tickets per user per race. */
      long reserve;                  /* +0x10 Credits a bettor must keep. */
-     int use_credits;               /* +0x14 Bets are paid with real credits. */
-     int show_wins;                 /* +0x16 Tell the audit trail about payoffs. */
-     int house_cut;                 /* +0x18 House share of the wager, as a percent. */
-     int bets;                      /* +0x1A Tickets written since the last reset. */
-     int wins;                      /* +0x1C Winning tickets since the last reset. */
+     BTVINT use_credits;            /* +0x14 Bets are paid with real credits. */
+     BTVINT show_wins;              /* +0x16 Tell the audit trail about payoffs. */
+     BTVINT house_cut;              /* +0x18 House share of the wager, as a percent. */
+     BTVINT bets;                   /* +0x1A Tickets written since the last reset. */
+     BTVINT wins;                   /* +0x1C Winning tickets since the last reset. */
      long jackpot_limit;            /* +0x1E Threshold for capping the tri-super payout. */
-     int sysop_busy;                /* +0x22 Somebody is in the sysop menu. */
-     int race;                      /* +0x24 The current race, from 1. */
-     int day;                       /* +0x26 Current racing day. */
-     int betting_open;              /* +0x28 Whether new tickets may be accepted. */
-     int race_wait;                 /* +0x2A Seconds between two races. */
+     BTVINT sysop_busy;             /* +0x22 Somebody is in the sysop menu. */
+     BTVINT race;                   /* +0x24 The current race, from 1. */
+     BTVINT day;                    /* +0x26 Current racing day. */
+     BTVINT betting_open;           /* +0x28 Whether new tickets may be accepted. */
+     BTVINT race_wait;              /* +0x2A Seconds between two races. */
      long race_time;                /* +0x2C When the next race starts. */
      long tax_limit;                /* +0x30 Higher payoffs are taxed. */
-     int day_wait;                  /* +0x34 Seconds before the first race of a day. */
+     BTVINT day_wait;               /* +0x34 Seconds before the first race of a day. */
      long jackpot_bets;             /* +0x36 Bet on tri-supers since the last hit. */
      long jackpot;                  /* +0x3A Current tri-super prize pool. */
      char new_name[HORSE_NAME];     /* +0x3E Horse a sysop adds or deletes. */
-     int new_odds;                  /* +0x52 Numerator of the opening odds for a new horse. */
-     int new_odds_to;               /* +0x54 Denominator of the opening odds for a new horse. */
+     BTVINT new_odds;               /* +0x52 Numerator of the opening odds for a new horse. */
+     BTVINT new_odds_to;            /* +0x54 Denominator of the opening odds for a new horse. */
      char champion[HORSE_NAME];     /* +0x56 Holder of the track record. */
-     int record;                    /* +0x6A Track record in seconds. */
-     int ticks;                     /* +0x6C Update ticks elapsed in the current race. */
-     int finished;                  /* +0x6E Horses over the finish line. */
-     int quarter_seen;              /* +0x70 Whether the first checkpoint was recorded. */
-     int three_quarters_seen;       /* +0x72 Whether positions at the second checkpoint were recorded. */
-     int first;                     /* +0x74 Zero-based lane of the winner. */
-     int second;                    /* +0x76 Runner-up lane. */
-     int third;                     /* +0x78 Third-place lane. */
-     int fourth;                    /* +0x7A Fourth-place lane. */
-     int picks_bet;                 /* +0x7C Horses on the ticket in hand. */
-     int running;                   /* +0x7E Nobody has finished yet. */
+     BTVINT record;                 /* +0x6A Track record in seconds. */
+     BTVINT ticks;                  /* +0x6C Update ticks elapsed in the current race. */
+     BTVINT finished;               /* +0x6E Horses over the finish line. */
+     BTVINT quarter_seen;           /* +0x70 Whether the first checkpoint was recorded. */
+     BTVINT three_quarters_seen;    /* +0x72 Whether positions at the second checkpoint were recorded. */
+     BTVINT first;                  /* +0x74 Zero-based lane of the winner. */
+     BTVINT second;                 /* +0x76 Runner-up lane. */
+     BTVINT third;                  /* +0x78 Third-place lane. */
+     BTVINT fourth;                 /* +0x7A Fourth-place lane. */
+     BTVINT picks_bet;              /* +0x7C Horses on the ticket in hand. */
+     BTVINT running;                /* +0x7E Nobody has finished yet. */
      char spare[374];               /* +0x80 Unused tail of the on-disk record. */
 };
 
 struct bet {                       /* TTIHORBT.DAT                             */
      char name[UIDSIZ];             /* +0x00 User ID of the bettor who owns the ticket. */
      long amount;                   /* +0x1E Ticket stake before settlement, payout afterward. */
-     int type;                      /* +0x22 Wager category for the ticket. */
-     int horse[PICKS];              /* +0x24 Selected horses in ticket order. */
-     int race;                      /* +0x30 Race number assigned to the ticket. */
+     BTVINT type;                   /* +0x22 Wager category for the ticket. */
+     BTVINT horse[PICKS];           /* +0x24 Selected horses in ticket order. */
+     BTVINT race;                   /* +0x30 Race number assigned to the ticket. */
      char spare[50];                /* +0x32 Unused tail of the on-disk record. */
 };
 
 struct player {                    /* TTIHORPL.DAT, and a user's data online   */
      char name[UIDSIZ];             /* +0x00 User ID used as the Btrieve player key. */
      long won;                      /* +0x1E Credits won by the account. */
-     int percent;                   /* +0x22 Won of every 100 credits bet. */
+     BTVINT percent;                /* +0x22 Won of every 100 credits bet. */
      long amount;                   /* +0x24 Stake on the ticket being entered. */
-     int type;                      /* +0x28 Wager category for the ticket. */
-     int horse[PICKS];              /* +0x2A Selected horses in ticket order. */
-     int unused;                    /* +0x36 Unused player record slot. */
-     int watch;                     /* +0x38 Wants to see the races. */
-     int watching;                  /* +0x3A Whether the caller is on the live race screen. */
+     BTVINT type;                   /* +0x28 Wager category for the ticket. */
+     BTVINT horse[PICKS];           /* +0x2A Selected horses in ticket order. */
+     BTVINT unused;                 /* +0x36 Unused player record slot. */
+     BTVINT watch;                  /* +0x38 Wants to see the races. */
+     BTVINT watching;               /* +0x3A Whether the caller is on the live race screen. */
      long wagered;                  /* +0x3C Total credits wagered by this bettor. */
-     int returning;                 /* +0x40 Has seen the welcome screen. */
-     int race;                      /* +0x42 The race in the window on screen. */
-     int betting;                   /* +0x44 Whether the bettor is entering a ticket. */
-     int bets[RACES];               /* +0x46 Number of bets, for each race. */
-     int is_sysop;                  /* +0x62 Is in the sysop menu. */
+     BTVINT returning;              /* +0x40 Has seen the welcome screen. */
+     BTVINT race;                   /* +0x42 The race in the window on screen. */
+     BTVINT betting;                /* +0x44 Whether the bettor is entering a ticket. */
+     BTVINT bets[RACES];            /* +0x46 Number of bets, for each race. */
+     BTVINT is_sysop;               /* +0x62 Is in the sysop menu. */
      char answer[2];                /* +0x64 Letter of the bet, to show again. */
-     int last_state;                /* +0x66 Substate before a warning. */
-     int rip;                       /* +0x68 User has RIP graphics. */
-     int page_size;                 /* +0x6A The user's own page length. */
+     BTVINT last_state;             /* +0x66 Substate before a warning. */
+     BTVINT rip;                    /* +0x68 User has RIP graphics. */
+     BTVINT page_size;              /* +0x6A The user's own page length. */
      char spare[44];                /* +0x6C Unused tail of the on-disk record. */
 };
+
+#ifdef GCWINNT
+#pragma pack(pop)
+#endif
 
 struct entry {                     /* a horse in one of the day's races        */
      char name[HORSE_NAME];         /* Horse name displayed on the race card. */
@@ -155,17 +170,21 @@ struct race {
      int is_changed;                /* The odds have to be shown again. */
 };
 
+#ifdef GCWINNT
+#pragma pack(push, 1)
+#endif
+
 struct horse {                     /* TTIHORSS.DAT                             */
      char name[HORSE_NAME];         /* +0x00 Horse name. Record zero stores grade totals. */
      char date[FORMS][6];           /* +0x14 The last races, latest first. */
-     int day[FORMS];                /* +0x32 Past racing day for each form row. */
-     int race[FORMS];               /* +0x3C Race number for each form row. */
-     int best_time[FORMS];          /* +0x46 Track time stored with each past run. */
-     int post[FORMS];               /* +0x50 Starting post for the horse. */
-     int quarter[FORMS];            /* +0x5A Position and gap at the first checkpoint. */
-     int three_quarters[FORMS];     /* +0x64 Position and gap at the second checkpoint. */
-     int finish[FORMS];             /* +0x6E Finishing place for each past run. */
-     int seconds[FORMS];            /* +0x78 Gap in seconds recorded for each past run. */
+     BTVINT day[FORMS];             /* +0x32 Past racing day for each form row. */
+     BTVINT race[FORMS];            /* +0x3C Race number for each form row. */
+     BTVINT best_time[FORMS];       /* +0x46 Track time stored with each past run. */
+     BTVINT post[FORMS];            /* +0x50 Starting post for the horse. */
+     BTVINT quarter[FORMS];         /* +0x5A Position and gap at the first checkpoint. */
+     BTVINT three_quarters[FORMS];  /* +0x64 Position and gap at the second checkpoint. */
+     BTVINT finish[FORMS];          /* +0x6E Finishing place for each past run. */
+     BTVINT seconds[FORMS];         /* +0x78 Gap in seconds recorded for each past run. */
      char leader[FORMS][3][10];     /* +0x82 The first three horses. */
      char run_grade[FORMS][2];      /* +0x118 Grade eligibility of each past race. */
      long starts;                   /* +0x122 Career starts. Record zero stores the maiden count. */
@@ -174,12 +193,16 @@ struct horse {                     /* TTIHORSS.DAT                             *
      long shows;                    /* +0x12E Career thirds. Record zero stores the grade B count. */
      long fourths;                  /* +0x132 Career fourths. Record zero stores the grade A count. */
      char grade[2];                 /* +0x136 Horse's current racing grade. */
-     int odds;                      /* +0x138 Numerator of the current fractional odds. */
-     int odds_to;                   /* +0x13A Denominator of the current fractional odds. */
-     int percent;                   /* +0x13C Horse performance percentage. */
-     int number;                    /* +0x13E Within its grade. */
+     BTVINT odds;                   /* +0x138 Numerator of the current fractional odds. */
+     BTVINT odds_to;                /* +0x13A Denominator of the current fractional odds. */
+     BTVINT percent;                /* +0x13C Horse performance percentage. */
+     BTVINT number;                 /* +0x13E Within its grade. */
      char spare[30];                /* +0x140 Unused tail of the on-disk record. */
 };
+
+#ifdef GCWINNT
+#pragma pack(pop)
+#endif
 
 struct score {                     /* a row of the high score screen           */
      char name[UIDSIZ];             /* User ID displayed on the leaderboard. */

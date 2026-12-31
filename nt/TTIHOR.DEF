@@ -1,0 +1,3 @@
+LIBRARY TTIHOR
+EXPORTS
+    _init__horini @1
