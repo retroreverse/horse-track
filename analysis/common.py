@@ -1,4 +1,5 @@
 """Shared set-up for the analysis scripts: this release's import names, the rows of code segment 2, its functions."""
+import os
 import re, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -6,7 +7,7 @@ HERE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(HERE), str(HERE / 'analysis')]
 import dis
 from ne import NE
-dis.LIBS = Path.home().joinpath('agent/dedos/research/point-patches-fromtag/work/td/build/drive/BBSV6/DLIB')
+dis.LIBS = Path(os.environ.get('RETRO_WORKSPACE', '.')) / 'research/point-patches-fromtag/work/td/build/drive/BBSV6/DLIB'
 dis.IMP = dis.imports_wg12()
 
 
